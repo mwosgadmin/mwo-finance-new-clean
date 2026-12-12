@@ -1,5 +1,5 @@
 import { afClassificationLabel } from './afClassification';
-import { authorityStatus } from './authorities';
+import { authorityStatus, byDateReceived } from './authorities';
 import { localToUsd, type Cents } from './money';
 import { amountInPool, isBank, isCash, isPayment } from './ledger';
 import { findFund, fundCategory } from './funds';
@@ -309,11 +309,11 @@ export function reportData(books: Books, fund: string, month: string): ReportDat
   // "this sub-account's authority" = it has a line for this fund; s.fund is only the largest line's fund
   const ownRefs = new Set(books.lines.filter((l) => l.fund === fund).map((l) => l.ref));
   const issued = new Map(books.authorities.map((a) => [a.ref, a.dateIssued]));
-  const received = new Map(books.authorities.map((a) => [a.ref, a.dateReceived || a.dateIssued]));
+  const received = byDateReceived(books);
   const authorities: ReportAuthority[] = authorityStatus(books, books.opensCy, month)
     .map((s) => ({
       status: s,
-      own: ownRefs.has(s.ref) || (!ownRefs.size && s.fund === fund),
+      own: ownRefs.has(s.ref),
       chargedThisMonth: charged.get(s.ref) ?? 0,
       dateIssued: issued.get(s.ref) ?? '',
     }))
@@ -327,7 +327,7 @@ export function reportData(books: Books, fund: string, month: string): ReportDat
       own, chargedThisMonth,
     }))
     // oldest received first: the order the cash is taken in (rulebook §6), so it reads with the lot table above
-    .sort((a, b) => (received.get(a.ref) || '9999').localeCompare(received.get(b.ref) || '9999') || a.ref.localeCompare(b.ref));
+    .sort((a, b) => received(a.ref, b.ref) || a.ref.localeCompare(b.ref));
 
   return {
     fund, month, kind: reportKind(books, fund), currency: books.localCurrency, lots: lotList.filter((l) => live(l) || l.residue), banks: bankList,

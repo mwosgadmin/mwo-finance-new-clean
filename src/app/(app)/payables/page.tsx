@@ -3,18 +3,9 @@ import Link from 'next/link';
 import { EntryStatusTag, firstParam, Money, type SearchParams } from '@/components/ledger';
 import { requireUser } from '@/lib/dal/session';
 import { getPayables } from '@/lib/dal/tracker';
+import { acknowledgementSheets } from '@/lib/engine';
 import { monthLong } from '@/lib/format';
 import { PaidToggle } from '../sub-accounts/paid-toggle';
-
-/** One acknowledgement sheet: a liquidation month on one tracker. */
-interface Sheet {
-  month: string;
-  fund: string;
-  fundTitle: string;
-  local: number;
-  usd: number;
-  payors: number;
-}
 
 export default async function PayablesPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
@@ -26,22 +17,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: Sea
   const total = owed.reduce((t, p) => ({ local: t.local + p.local, usd: t.usd + p.usd, count: t.count + p.count }), { local: 0, usd: 0, count: 0 });
 
   // the acknowledgement sheets to print: one per liquidation month and tracker that still owes something
-  const sheets = new Map<string, Sheet & { names: Set<string> }>();
-  for (const p of payors) {
-    for (const m of p.months) {
-      for (const l of m.lines) {
-        if (l.entry.paid !== false) continue;
-        const key = `${m.month}|${l.fund}`;
-        const s = sheets.get(key) ?? { month: m.month, fund: l.fund, fundTitle: l.fundTitle, local: 0, usd: 0, payors: 0, names: new Set<string>() };
-        if (l.owed.currency === 'LOCAL') s.local += l.owed.amount; else s.usd += l.owed.amount;
-        s.names.add(p.payor);
-        sheets.set(key, s);
-      }
-    }
-  }
-  const sheetList = [...sheets.values()]
-    .map((s) => ({ ...s, payors: s.names.size }))
-    .sort((a, b) => b.month.localeCompare(a.month) || a.fundTitle.localeCompare(b.fundTitle));
+  const sheetList = acknowledgementSheets(payors);
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -86,7 +62,7 @@ export default async function PayablesPage({ searchParams }: { searchParams: Sea
               <li key={`${s.month}-${s.fund}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5">
                 <div className="min-w-0">
                   <div className="text-sm font-medium">Reimbursements for {monthLong(s.month)} — {s.fundTitle}</div>
-                  <div className="text-xs text-muted">{s.payors} {s.payors === 1 ? 'person' : 'people'} to sign</div>
+                  <div className="text-xs text-muted">{s.payors.length} {s.payors.length === 1 ? 'person' : 'people'} to sign</div>
                 </div>
                 <div className="flex items-center gap-3 text-sm">
                   <span className="text-ink-2">

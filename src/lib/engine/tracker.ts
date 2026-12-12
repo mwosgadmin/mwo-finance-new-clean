@@ -1,8 +1,9 @@
 import { afClassificationName, afColumnFor, entryAfClassification } from './afClassification';
+import { byDateReceived } from './authorities';
 import type { EntryInput } from './entryRules';
 import { amountInPool, bankAccounts, bankKind, isBank, isCash, isPayment, lastDayOf, liquidationMonthFor, nextMonth } from './ledger';
 import type { Cents } from './money';
-import { buildOverview } from './overview';
+import { overviewCards } from './overview';
 import { reportData } from './reports';
 import { subAccountBalances } from './balances';
 import { findFund, fundCategory } from './funds';
@@ -171,6 +172,10 @@ export function dvFor(e: LedgerEntry): { fund: string; path: string } | null {
 const inPool = (e: LedgerEntry, account: string): Amount =>
   account === 'COH-LOCAL' ? { amount: e.local ?? 0, currency: 'LOCAL' } : { amount: e.usd, currency: 'USD' };
 
+/** What a payor is owed for a line they paid: the cash it took, in its currency, else (paid from the bank) its USD. */
+const owedFor = (e: LedgerEntry, m: ReturnType<typeof trackerMoves>): Amount =>
+  m.outCash ? inPool(e, e.fromAccount) : { amount: e.usd, currency: 'USD' };
+
 /** Spending of a posted entry: payments out of cash or bank, less refunds into cash. local only for local cash. */
 function spending(e: LedgerEntry, fund: string): { local: Cents; usd: Cents } | null {
   if (e.status !== 'POSTED') return null;
@@ -246,10 +251,9 @@ export interface CashLot {
  * A lot with no authority, or one whose authority carries no date, goes last: it cannot claim to be older.
  */
 export function lotOrder(books: Pick<Books, 'authorities'>) {
-  const received = new Map(books.authorities.map((a) => [a.ref, a.dateReceived || a.dateIssued || '']));
-  const got = (ref: string) => received.get(ref) || '9999-99-99';
+  const received = byDateReceived(books);
   return (a: { authorityRef: string; first: string }, b: { authorityRef: string; first: string }): number =>
-    got(a.authorityRef).localeCompare(got(b.authorityRef)) || a.first.localeCompare(b.first) || a.authorityRef.localeCompare(b.authorityRef);
+    received(a.authorityRef, b.authorityRef) || a.first.localeCompare(b.first) || a.authorityRef.localeCompare(b.authorityRef);
 }
 
 /** One part of a payment: what it takes from a single lot. */
@@ -300,44 +304,66 @@ export interface Funding {
   authorityRef: string;
 }
 
+/** Posted movements in the order the cash moved: by date, then by id. */
+function postedInCashOrder(books: Books): LedgerEntry[] {
+  return books.entries
+    .filter((e) => e.status === 'POSTED')
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+}
+
+/**
+ * A sub-account's cash lots as its movements are replayed in date order (rulebook §6): one lot per pool, authority
+ * and (local cash only) rate. cashAt and restampPlan both read the cash through this, so they cannot disagree.
+ */
+function lotReplay(books: Books) {
+  const lots = new Map<string, CashLot & { first: string; arrived: boolean }>();
+  const lot = (pool: Pool, authorityRef: string, rate: number | null, date: string) => {
+    const key = `${pool}|${authorityRef}|${rate ?? ''}`;
+    const l = lots.get(key) ?? { pool, authorityRef, rate, available: 0, first: date, arrived: false };
+    lots.set(key, l);
+    return l;
+  };
+  return {
+    /** cash coming in at the movement's own rate */
+    receive(pool: Pool, e: LedgerEntry) {
+      const l = lot(pool, e.authorityRef, pool === 'COH-LOCAL' ? e.fxRate : null, e.date);
+      // a lot is as old as its cash: a payment that ran ahead of the draw touched it first, but brought nothing
+      if (!l.arrived) { l.first = e.date; l.arrived = true; }
+      l.available += amountInPool(e, pool);
+    },
+    /** cash going out of the lot it is charged to */
+    take(pool: Pool, authorityRef: string, rate: number | null, amount: Cents, date: string) {
+      lot(pool, authorityRef, rate, date).available -= amount;
+    },
+    /** lots still holding money, oldest first; a cent or less is rounding residue, not cash to spend (rulebook §8.1) */
+    open(pool?: Pool) {
+      return [...lots.values()].filter((l) => (!pool || l.pool === pool) && l.available > 1).sort(lotOrder(books));
+    },
+  };
+}
+
 /**
  * The cash a sub-account held on a date — each lot's balance from everything dated on or before it — and, per
  * currency, the first withdrawal after that date: spending beyond the cash on hand ran ahead of that draw and takes
  * its authority and rate (Labor Attaché, 16 Sep 2026). A backdated entry is stamped from this, not from today's cash.
  */
 export function cashAt(books: Books, fund: string, date: string): { lots: CashLot[]; next: Record<Pool, Funding | null>; lastLocal: Funding | null } {
-  const lots = new Map<string, CashLot & { first: string; arrived: boolean }>();
-  const posted = books.entries
-    .filter((e) => e.status === 'POSTED')
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
-  const touch = (pool: Pool, e: LedgerEntry, sign: 1 | -1) => {
-    const rate = pool === 'COH-LOCAL' ? e.fxRate : null;
-    const key = `${pool}|${e.authorityRef}|${rate ?? ''}`;
-    const lot = lots.get(key) ?? { pool, authorityRef: e.authorityRef, rate, available: 0, first: e.date, arrived: false };
-    // a lot is as old as its cash: a payment that ran ahead of the draw touched it first, but brought nothing
-    if (sign === 1 && !lot.arrived) { lot.first = e.date; lot.arrived = true; }
-    lot.available += sign * (pool === 'COH-LOCAL' ? e.local ?? 0 : e.usd);
-    lots.set(key, lot);
-  };
+  const replay = lotReplay(books);
   const next: Record<Pool, Funding | null> = { 'COH-LOCAL': null, 'COH-USD': null };
   let lastLocal: Funding | null = null;
-  for (const e of posted) {
+  for (const e of postedInCashOrder(books)) {
     const into = e.toFund === fund ? poolOf(e.toAccount) : null;
     const out = e.fromFund === fund ? poolOf(e.fromAccount) : null;
     if (e.date <= date) {
-      if (into) touch(into, e, 1);
-      if (out) touch(out, e, -1);
+      if (into) replay.receive(into, e);
+      if (out) replay.take(out, e.authorityRef, out === 'COH-LOCAL' ? e.fxRate : null, amountInPool(e, out), e.date);
       if (into === 'COH-LOCAL' && e.type === 'WITHDRAWAL' && e.fxRate) lastLocal = { rate: e.fxRate, authorityRef: e.authorityRef };
     } else if (into && e.type === 'WITHDRAWAL' && !next[into]) {
       next[into] = { rate: into === 'COH-LOCAL' ? e.fxRate : null, authorityRef: e.authorityRef };
     }
   }
   return {
-    lots: [...lots.values()]
-      // a cent or less is rounding residue, not cash to spend (rulebook §8.1)
-      .filter((l) => l.available > 1)
-      .sort(lotOrder(books))
-      .map((l) => ({ pool: l.pool, authorityRef: l.authorityRef, rate: l.rate, available: l.available })),
+    lots: replay.open().map((l) => ({ pool: l.pool, authorityRef: l.authorityRef, rate: l.rate, available: l.available })),
     next,
     lastLocal,
   };
@@ -361,13 +387,14 @@ export function trackerOn<T extends Pick<Tracker, 'lots' | 'localLot'>>(tracker:
         : tracker.localLot?.rate
           ? { rate: tracker.localLot.rate, authorityRef: '', provisional: true }
           : null;
+  const lastUsd = c.lots.findLast((l) => l.pool === 'COH-USD');
   return {
     ...tracker,
     lots: c.lots,
     localLot,
     funding: {
       'COH-LOCAL': ahead ?? (c.lastLocal ? { ...c.lastLocal } : null),
-      'COH-USD': c.next['COH-USD'] ?? ([...c.lots].reverse().find((l) => l.pool === 'COH-USD') ? { rate: null, authorityRef: [...c.lots].reverse().find((l) => l.pool === 'COH-USD')!.authorityRef } : null),
+      'COH-USD': c.next['COH-USD'] ?? (lastUsd ? { rate: null, authorityRef: lastUsd.authorityRef } : null),
     },
   };
 }
@@ -422,7 +449,7 @@ export function buildTracker(books: Books, opts: { today: string; month?: string
   const { fund, kind } = config;
   const todayMonth = opts.today.slice(0, 7);
   const month = opts.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(opts.month) ? opts.month : todayMonth;
-  const cards = buildOverview(books).groups.flatMap((g) => g.cards).filter((c) => c.fund === fund);
+  const cards = overviewCards(books).filter((c) => c.fund === fund);
   const sub = subAccountBalances(books).find((s) => s.fund === fund);
   const uacs = new Map(books.uacs.map((u) => [u.id, u]));
   const programs = new Map(books.programs.map((p) => [p.id, p.name]));
@@ -446,7 +473,7 @@ export function buildTracker(books: Books, opts: { today: string; month?: string
     }
     if (e.payor && e.paid === false) {
       const p = payables.get(e.payor) ?? { payor: e.payor, count: 0, local: 0, usd: 0 };
-      const owed = m.outCash ? inPool(e, e.fromAccount) : { amount: e.usd, currency: 'USD' as const };
+      const owed = owedFor(e, m);
       if (owed.currency === 'LOCAL') p.local += owed.amount; else p.usd += owed.amount;
       p.count += 1;
       payables.set(e.payor, p);
@@ -590,7 +617,7 @@ export function trackerEntryInput(
  */
 export function trackerEntryInputs(
   t: TrackerInput,
-  tracker: Pick<Tracker, 'fund' | 'localLot' | 'lots' | 'kind' | 'authorityType' | 'withdrawFrom'> & { funding?: Record<'COH-LOCAL' | 'COH-USD', Funding | null> },
+  tracker: Pick<Tracker, 'fund' | 'localLot' | 'lots' | 'kind' | 'authorityType' | 'withdrawFrom'> & { funding: Record<Pool, Funding | null> },
   receipt: string,
   lockedMonths: readonly string[] = [],
 ): { inputs: EntryInput[]; parts: PaymentPart[]; errors: Record<string, string> } {
@@ -600,9 +627,7 @@ export function trackerEntryInputs(
 
   const pool = t.currency === 'LOCAL' ? 'COH-LOCAL' : 'COH-USD';
   // beyond the cash on hand: the withdrawal that funded it, else (nothing drawn since) the last rate, provisionally
-  const fallback = tracker.funding?.[pool] ?? (t.currency === 'LOCAL'
-    ? tracker.localLot
-    : { rate: null, authorityRef: [...tracker.lots].reverse().find((l) => l.pool === 'COH-USD')?.authorityRef ?? input.authorityRef });
+  const fallback = tracker.funding[pool] ?? (t.currency === 'LOCAL' ? tracker.localLot : null);
   const parts = splitPayment(tracker.lots, t.currency, t.credit, fallback);
   const provisional = (p: PaymentPart) => p.ahead && (!p.rate || (t.currency === 'LOCAL' && !!tracker.localLot?.provisional));
   const stamp = (p: PaymentPart, docRef: string) => ({
@@ -741,7 +766,7 @@ export function payables(books: Books, opts: { includePaid?: boolean } = {}): Pa
       if (e.paid !== false && !opts.includePaid) continue;
       const m = trackerMoves(e, config.fund);
       if (!m.any) continue;
-      const owed = m.outCash ? inPool(e, e.fromAccount) : { amount: e.usd, currency: 'USD' as const };
+      const owed = owedFor(e, m);
       const p = byPayor.get(e.payor) ?? { payor: e.payor, local: 0, usd: 0, count: 0, months: [] };
       // what is still owed adds up; a line already paid is shown but counts for nothing
       if (e.paid === false) {
@@ -763,6 +788,42 @@ export function payables(books: Books, opts: { includePaid?: boolean } = {}): Pa
   }
   // most owed first, then the payors who are square
   return [...byPayor.values()].sort((a, b) => b.count - a.count || a.payor.localeCompare(b.payor));
+}
+
+/** One acknowledgement sheet: a liquidation month on one tracker, and what it still owes each payor. */
+export interface AcknowledgementSheet {
+  month: string;
+  fund: string;
+  fundTitle: string;
+  local: Cents;
+  usd: Cents;
+  /** every payor with an unpaid line on the sheet, in the order payables() lists them */
+  payors: { payor: string; local: Cents; usd: Cents }[];
+}
+
+/**
+ * The acknowledgement sheets a payor signs when the office pays them back, from the unpaid lines of payables():
+ * the Payables page lists them and the sheet itself prints one, so the two add up the same lines.
+ * Newest month first, then by tracker.
+ */
+export function acknowledgementSheets(payors: readonly PayablePayor[]): AcknowledgementSheet[] {
+  const sheets = new Map<string, AcknowledgementSheet & { byPayor: Map<string, { payor: string; local: Cents; usd: Cents }> }>();
+  for (const p of payors) {
+    for (const m of p.months) {
+      for (const l of m.lines) {
+        if (l.entry.paid !== false) continue;
+        const key = `${m.month}|${l.fund}`;
+        const s = sheets.get(key) ?? { month: m.month, fund: l.fund, fundTitle: l.fundTitle, local: 0, usd: 0, payors: [], byPayor: new Map() };
+        const o = s.byPayor.get(p.payor) ?? { payor: p.payor, local: 0, usd: 0 };
+        if (l.owed.currency === 'LOCAL') { s.local += l.owed.amount; o.local += l.owed.amount; } else { s.usd += l.owed.amount; o.usd += l.owed.amount; }
+        s.byPayor.set(p.payor, o);
+        sheets.set(key, s);
+      }
+    }
+  }
+  return [...sheets.values()]
+    .map(({ byPayor, ...s }) => ({ ...s, payors: [...byPayor.values()] }))
+    .sort((a, b) => b.month.localeCompare(a.month) || a.fundTitle.localeCompare(b.fundTitle));
 }
 
 // ---- re-stamping a month ----
@@ -823,32 +884,14 @@ export interface RestampPlan {
 export function restampPlan(books: Books, fund: string, month: string): RestampPlan {
   const allowed = month >= restampFrom(books);
   const plan: RestampPlan = { fund, month, allowed, changes: [], needSplit: [], settled: 0, pinned: 0, otherMonths: 0 };
-  const lots = new Map<string, { pool: Pool; authorityRef: string; rate: number | null; available: Cents; first: string; arrived: boolean }>();
-  const key = (pool: Pool, authorityRef: string, rate: number | null) => `${pool}|${authorityRef}|${rate ?? ''}`;
-  const take = (pool: Pool, authorityRef: string, rate: number | null, amount: Cents, date: string) => {
-    const k = key(pool, authorityRef, rate);
-    const lot = lots.get(k) ?? { pool, authorityRef, rate, available: 0, first: date, arrived: false };
-    lot.available -= amount;
-    lots.set(k, lot);
-  };
+  const replay = lotReplay(books);
+  const take = replay.take;
 
-  const posted = books.entries
-    .filter((e) => e.status === 'POSTED')
-    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
-
-  for (const e of posted) {
+  for (const e of postedInCashOrder(books)) {
     const into = e.toFund === fund ? poolOf(e.toAccount) : null;
     const out = e.fromFund === fund ? poolOf(e.fromAccount) : null;
 
-    if (into) {
-      const rate = into === 'COH-LOCAL' ? e.fxRate : null;
-      const k = key(into, e.authorityRef, rate);
-      const lot = lots.get(k) ?? { pool: into, authorityRef: e.authorityRef, rate, available: 0, first: e.date, arrived: false };
-      // a lot is as old as its cash, not as the first payment charged to it ahead of the draw
-      if (!lot.arrived) { lot.first = e.date; lot.arrived = true; }
-      lot.available += amountInPool(e, into);
-      lots.set(k, lot);
-    }
+    if (into) replay.receive(into, e);
     if (!out) continue;
 
     const amount = amountInPool(e, out);
@@ -861,9 +904,7 @@ export function restampPlan(books: Books, fund: string, month: string): RestampP
     if (!allowed || e.month < month) { plan.otherMonths++; take(out, e.authorityRef, stored.fxRate, amount, e.date); continue; }
     if (e.stamp === 'PINNED') { plan.pinned++; take(out, e.authorityRef, stored.fxRate, amount, e.date); continue; }
 
-    const open = [...lots.values()]
-      .filter((l) => l.pool === out && l.available > 1)
-      .sort(lotOrder(books));
+    const open = replay.open(out);
     // one row is charged to one lot, so the oldest lot that covers the whole payment is the one that funded it.
     // Skipping a lot too small to cover it is right: a few cents of residue funded nothing.
     const first = open.find((l) => l.available >= amount);

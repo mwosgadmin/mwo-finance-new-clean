@@ -116,11 +116,6 @@ function cashUsdByEntry(books: Books, fund: string): Map<string, Cents> {
     const usd = allocateLotUsd(lot, list.map((d) => d.local));
     list.forEach((d, i) => out.set(d.id, usd[i]));
   }
-  // anything still unset keeps the USD on the row
-  for (const e of posted) {
-    if (!isPayment(e.type) || !isCash(e.fromAccount) || chargedTo(e) !== fund) continue;
-    if (!out.has(e.id) || (out.get(e.id) === 0 && e.usd !== 0 && !draws.has(lotKey(e.authorityRef, e.fxRate ?? null)))) out.set(e.id, e.usd);
-  }
   return out;
 }
 

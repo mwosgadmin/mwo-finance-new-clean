@@ -9,7 +9,7 @@ import { getCurrencyLabel, postToday } from '@/lib/dal/post';
 import { requireUser } from '@/lib/dal/session';
 import { getLocalHires, getPayors, getRestampPlan, getTracker } from '@/lib/dal/tracker';
 import {
-  authorityStatus, BANK_KIND_LABEL, dvFor, entryAfClassification, filterTrackerRows, fundCategory, isPayment, isTrackerSort, lastDayOf, localHireSummary, sortTrackerRows,
+  authorityStatus, BANK_KIND_LABEL, byDateReceived, dvFor, entryAfClassification, filterTrackerRows, fundCategory, isPayment, isTrackerSort, lastDayOf, localHireSummary, sortTrackerRows,
   TRACKER_FILTER_KEYS, TRACKER_SORT_DESC, trackerFilterOptions,
   type LocalHireSummary, type RestampChange, type Slice, type SpendBreakdown, type Tracker, type TrackerFilter, type TrackerSort,
 } from '@/lib/engine';
@@ -95,12 +95,12 @@ export async function TrackerPage({ fund, searchParams }: { fund: string; search
   }
   const payees = Object.keys(payeeDefaults).sort((a, b) => a.localeCompare(b));
   const uacs = books.uacs.filter((u) => u.active && !/^AF-\d\d$/.test(u.id)).map((u) => ({ id: u.id, code: u.code, name: u.name })).sort((a, b) => a.name.localeCompare(b.name));
-  const received = new Map(books.authorities.map((a) => [a.ref, a.dateReceived || a.dateIssued]));
+  const received = byDateReceived(books);
   const authorities = authorityStatus(books).filter((a) => a.type === t.authorityType && a.fund === t.fund && a.status !== 'SUPERSEDED')
     .map((a) => ({ ref: a.ref, open: a.status === 'OPEN', undrawn: a.unwithdrawn }))
     // oldest received first: that is the one a withdrawal draws on (FIFO, rulebook §6). Newest-first would put the
     // latest authority at the top of the list, and draws would be charged to it while older ones still held money.
-    .sort((a, b) => Number(b.open) - Number(a.open) || (received.get(a.ref) || '9999').localeCompare(received.get(b.ref) || '9999') || a.ref.localeCompare(b.ref));
+    .sort((a, b) => Number(b.open) - Number(a.open) || received(a.ref, b.ref) || a.ref.localeCompare(b.ref));
 
   return (
     <div className="max-w-7xl space-y-6">

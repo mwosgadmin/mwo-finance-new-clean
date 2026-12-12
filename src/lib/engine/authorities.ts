@@ -50,6 +50,16 @@ function closeWhenFullyWithdrawn(s: AuthorityStatus): void {
  * withdrawal liquidated in October must not change what was undrawn at the end of September (Labor Attaché,
  * 12 Oct 2026). in_scope is a whole-year figure from the authority lines, so it is not cut.
  */
+/**
+ * Authorities are used first in, first out by the date they were received, else the date issued; one with neither
+ * goes last (rulebook §6). Compares two authority refs by that date alone: each caller adds its own tie-breaks.
+ */
+export function byDateReceived(books: Pick<Books, 'authorities'>): (a: string, b: string) => number {
+  const received = new Map(books.authorities.map((x) => [x.ref, x.dateReceived || x.dateIssued]));
+  const date = (ref: string) => received.get(ref) || '9999-99-99';
+  return (a, b) => date(a).localeCompare(date(b));
+}
+
 export function authorityStatus(books: Books, ledgerOpensCy = books.opensCy, throughMonth?: string): AuthorityStatus[] {
   const byRef = new Map<string, AuthorityStatus>();
   for (const a of books.authorities) {

@@ -8,15 +8,8 @@ import { getCurrencyLabel, getPostSettings } from '@/lib/dal/post';
 import { postTitle } from '@/lib/post';
 import { getReportNames } from '@/lib/dal/reports';
 import { getPayables } from '@/lib/dal/tracker';
-import { trackerConfig } from '@/lib/engine';
+import { acknowledgementSheets, trackerConfig } from '@/lib/engine';
 import { formatCents } from '@/lib/engine/money';
-
-/** One payor's share of a month's reimbursements. */
-interface Owed {
-  payor: string;
-  local: number;
-  usd: number;
-}
 
 /**
  * The acknowledgement sheet a payor signs when the office pays them back: name, amount, signature. One sheet covers
@@ -31,19 +24,8 @@ export default async function AcknowledgementPage({ searchParams }: { searchPara
   if (!config || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) notFound();
 
   const [payors, names] = await Promise.all([getPayables(), getReportNames()]);
-  const owed: Owed[] = [];
-  for (const p of payors) {
-    const line = { payor: p.payor, local: 0, usd: 0 };
-    for (const m of p.months) {
-      if (m.month !== month) continue;
-      for (const l of m.lines) {
-        if (l.fund !== config.fund || l.entry.paid !== false) continue;
-        if (l.owed.currency === 'LOCAL') line.local += l.owed.amount; else line.usd += l.owed.amount;
-      }
-    }
-    if (line.local || line.usd) owed.push(line);
-  }
-  owed.sort((a, b) => a.payor.localeCompare(b.payor));
+  const sheet = acknowledgementSheets(payors).find((s) => s.month === month && s.fund === config.fund);
+  const owed = (sheet?.payors ?? []).filter((o) => o.local || o.usd).sort((a, b) => a.payor.localeCompare(b.payor));
   const total = owed.reduce((t, o) => ({ local: t.local + o.local, usd: t.usd + o.usd }), { local: 0, usd: 0 });
   const title = `REIMBURSEMENTS FOR ${monthName(month).toUpperCase()} — ${config.title.toUpperCase()}`;
 

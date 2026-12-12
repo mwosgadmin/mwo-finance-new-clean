@@ -1,6 +1,6 @@
 import type { Cents } from './money';
 import { authorityStatus, freeToCommit, type AuthorityStatus, type FreeToCommit } from './authorities';
-import { accountBalance, subAccountBalances } from './balances';
+import { accountBalance, subAccountBalances, type SubAccountBalance } from './balances';
 import { runChecks, type CheckResult } from './checks';
 import { bankAccounts, isPayment, lastDayOf, monthRange } from './ledger';
 import { fundCategory } from './funds';
@@ -113,10 +113,16 @@ export const spendingFunds = (books: Pick<Books, 'funds'>): string[] =>
 /** at most this many months on a spending chart, ending with the latest */
 const SPENDING_MONTHS = 12;
 
-export function buildOverview(books: Books): Overview {
+/**
+ * The Overview's cards: one per sub-account and source of its money. The sub-account pages read their own card from
+ * here too, so the two always show the same figures.
+ */
+export function overviewCards(
+  books: Books,
+  statuses: readonly AuthorityStatus[] = authorityStatus(books),
+  subs: ReadonlyMap<string, SubAccountBalance> = new Map(subAccountBalances(books).map((s) => [s.fund, s])),
+): OverviewCard[] {
   const currency = books.localCurrency || 'Local';
-  const statuses = authorityStatus(books);
-  const subs = new Map(subAccountBalances(books).map((s) => [s.fund, s]));
   const byFund = new Map<string, AuthorityStatus[]>();
   for (const s of statuses) if (s.status !== 'SUPERSEDED') byFund.set(s.fund, [...(byFund.get(s.fund) ?? []), s]);
 
@@ -171,6 +177,14 @@ export function buildOverview(books: Books): Overview {
     if (holder) holder.cash = { usd: sub.cohUsd, local: sub.cohLocal, localUsd: sub.cohLocalUsd };
     cards.push(...fundCards);
   }
+  return cards;
+}
+
+export function buildOverview(books: Books): Overview {
+  const currency = books.localCurrency || 'Local';
+  const statuses = authorityStatus(books);
+  const subs = new Map(subAccountBalances(books).map((s) => [s.fund, s]));
+  const cards = overviewCards(books, statuses, subs);
   const groups = (['MOOE', 'AKSYON', 'OTHER'] as const).map((key) => ({
     key,
     title: GROUP_TITLE[key],
