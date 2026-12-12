@@ -21,11 +21,8 @@ export function bankAccounts(books: Pick<Books, 'accounts'>, kind?: BankKind): s
 }
 
 export const isVfBank = (books: Pick<Books, 'accounts'>, account: string): boolean => bankKind(books, account) === 'VF';
-export const isRegularBank = (books: Pick<Books, 'accounts'>, account: string): boolean => bankKind(books, account) === 'REGULAR';
 
 export const isPayment = (type: string): boolean => (PAYMENT_TYPES as readonly string[]).includes(type);
-
-export const postedOnly = (entries: readonly LedgerEntry[]): LedgerEntry[] => entries.filter((e) => e.status === 'POSTED');
 
 /** The amount as it moves through a pool: local-currency cents for local cash, USD cents anywhere else. */
 export function amountInPool(e: LedgerEntry, pool: string): Cents {

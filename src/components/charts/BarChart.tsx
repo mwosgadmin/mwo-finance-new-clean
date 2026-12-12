@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import { compactUsd, monthLong, monthShort, niceScale, usd } from '@/lib/format';
-import { TableView } from './LineChart';
 
 type Series = 'series-1' | 'series-2';
 
@@ -67,5 +66,23 @@ export function BarChart({ title, subtitle, months, values, series }: {
       </div>
       <TableView months={months} values={values} />
     </figure>
+  );
+}
+
+function TableView({ months, values }: { months: string[]; values: number[] }) {
+  return (
+    <details className="mt-2 text-xs">
+      <summary className="cursor-pointer text-ink-2">Show as table</summary>
+      <table className="mt-2 w-full">
+        <tbody>
+          {months.map((m, i) => (
+            <tr key={m} className="border-t border-line">
+              <td className="py-1 text-ink-2">{monthLong(m)}</td>
+              <td className="py-1 text-right tabular">{usd(values[i])}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
   );
 }

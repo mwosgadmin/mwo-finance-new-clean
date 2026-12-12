@@ -21,8 +21,6 @@ export interface PostSettings {
 export const DEFAULT_TIME_ZONE = 'UTC';
 export const DEFAULT_POST_NAME = 'MWO';
 
-export const emptyPostSettings = (): PostSettings => ({ postName: '', localCurrency: '', timeZone: '', booksOpenYear: null });
-
 export function postSettingsFrom(values: Partial<Record<PostSettingKey, string>>): PostSettings {
   const year = Number(values.booksOpenYear);
   return {

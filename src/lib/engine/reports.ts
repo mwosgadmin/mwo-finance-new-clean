@@ -2,7 +2,7 @@ import { afClassificationLabel } from './afClassification';
 import { authorityStatus } from './authorities';
 import { localToUsd, type Cents } from './money';
 import { amountInPool, isBank, isCash, isPayment } from './ledger';
-import { findFund, fundCategory, isSystemFund } from './funds';
+import { findFund, fundCategory } from './funds';
 import { CASH_POOLS, VF_POOL, type Books, type LedgerEntry } from './types';
 
 /** Which templates a sub-account reports on (§8), from its category. AF and MOOE are never mixed. */
@@ -335,16 +335,4 @@ export function reportData(books: Books, fund: string, month: string): ReportDat
     cash: cashRows, direct: directRows, openingLocal, openingUsd,
     startUsd, endUsd, receivedFromOutside, paidOut, fxRounding, difference: unrounded + fxRounding,
   };
-}
-
-/** Sub-accounts with something to report in a liquidation month (never the built-in ones). */
-export function activeFunds(books: Books, month: string): string[] {
-  const seen = new Set<string>();
-  for (const e of books.entries) {
-    if (e.status !== 'POSTED' || e.type === 'OPENING_BALANCE' || e.month !== month) continue;
-    if (isCash(e.fromAccount)) seen.add(e.fromFund);
-    if (isCash(e.toAccount)) seen.add(e.toFund);
-    if (isBank(e.fromAccount) && !isCash(e.toAccount) && isPayment(e.type)) seen.add(e.fromFund === VF_POOL ? e.chargeFund : e.fromFund);
-  }
-  return [...seen].filter((f) => f && !isSystemFund(f)).sort();
 }
