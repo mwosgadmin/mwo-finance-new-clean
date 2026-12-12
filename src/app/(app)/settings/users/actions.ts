@@ -3,34 +3,28 @@
 import { revalidatePath } from 'next/cache';
 import { ROLE_LABEL } from '@/lib/dal/session';
 import { addUser, changeAccess, UserError } from '@/lib/dal/users';
+import { saved, type FormState } from '@/lib/form-action';
 
-export type FormState = { ok?: string; error?: string } | undefined;
+export type { FormState };
 
-const message = (e: unknown) => (e instanceof UserError ? e.message : 'Something went wrong. Please try again.');
+const SHOWN = [UserError];
+const refreshUsers = () => revalidatePath('/settings/users');
 
 export async function addUserAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  try {
+  return saved(async () => {
     const user = await addUser({ name: formData.get('name'), email: formData.get('email'), role: formData.get('role') });
-    revalidatePath('/settings/users');
-    return { ok: `${user.name} (${user.email}) can now sign in as ${ROLE_LABEL[user.role]}.` };
-  } catch (e) {
-    if (!(e instanceof UserError)) console.error(e);
-    return { error: message(e) };
-  }
+    return `${user.name} (${user.email}) can now sign in as ${ROLE_LABEL[user.role]}.`;
+  }, SHOWN, refreshUsers);
 }
 
 export async function changeAccessAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  try {
+  return saved(async () => {
     const intent = String(formData.get('intent'));
     const email = formData.get('email');
     if (intent === 'role') await changeAccess(email, { role: formData.get('role') });
     else if (intent === 'deactivate') await changeAccess(email, { active: false });
     else if (intent === 'reactivate') await changeAccess(email, { active: true });
     else return { error: 'Unknown change.' };
-    revalidatePath('/settings/users');
-    return { ok: 'Saved.' };
-  } catch (e) {
-    if (!(e instanceof UserError)) console.error(e);
-    return { error: message(e) };
-  }
+    return 'Saved.';
+  }, SHOWN, refreshUsers);
 }

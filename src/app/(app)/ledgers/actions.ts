@@ -1,22 +1,15 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
-import { redirect, unstable_rethrow } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import {
   approveAllDrafts, approveEntries, approveEntry, createEntry, createStatementLine, EntryError, updateEntry, updateStatementLine, voidEntry,
 } from '@/lib/dal/entries';
+import { formError, refreshAll, saved, type FormState } from '@/lib/form-action';
 
-export type LedgerFormState = { ok?: string; error?: string; fieldErrors?: Record<string, string> } | undefined;
+export type LedgerFormState = FormState;
 
-function failed(e: unknown): LedgerFormState {
-  unstable_rethrow(e); // let sign-in redirects through
-  if (e instanceof EntryError) return { error: e.message, fieldErrors: e.fieldErrors };
-  console.error(e);
-  return { error: 'Something went wrong. Please try again.' };
-}
-
-/** Balances, cards, checks and lists all read the Ledger. */
-const refreshAll = () => revalidatePath('/', 'layout');
+const SHOWN = [EntryError];
+const failed = (e: unknown) => formError(e, SHOWN);
 const entryPath = (id: string) => `/ledgers/${encodeURIComponent(id)}`;
 const statementsPath = (line: { account: string; date: string }) => `/ledgers/statements?account=${line.account}&month=${line.date.slice(0, 7)}`;
 
@@ -43,39 +36,26 @@ export async function updateEntryAction(_prev: LedgerFormState, formData: FormDa
 }
 
 export async function approveEntryAction(_prev: LedgerFormState, formData: FormData): Promise<LedgerFormState> {
-  try {
-    await approveEntry(formData.get('id'));
-  } catch (e) {
-    return failed(e);
-  }
-  refreshAll();
-  return { ok: 'Approved and posted to the books.' };
+  return saved(async () => { await approveEntry(formData.get('id')); return 'Approved and posted to the books.'; }, SHOWN);
 }
 
 export async function bulkApproveAction(_prev: LedgerFormState, formData: FormData): Promise<LedgerFormState> {
-  try {
+  return saved(async () => {
     // "all" posts every draft the current filters show, not only the page
     if (formData.get('scope') === 'all') {
       const { done, left } = await approveAllDrafts(Object.fromEntries(formData));
-      refreshAll();
-      return { ok: `Approved and posted ${done} ${done === 1 ? 'entry' : 'entries'}.${left ? ` ${left} left — approve again to continue.` : ''}` };
+      return `Approved and posted ${done} ${done === 1 ? 'entry' : 'entries'}.${left ? ` ${left} left — approve again to continue.` : ''}`;
     }
     const n = await approveEntries(formData.getAll('ids'));
-    refreshAll();
-    return { ok: `Approved and posted ${n} ${n === 1 ? 'entry' : 'entries'}.` };
-  } catch (e) {
-    return failed(e);
-  }
+    return `Approved and posted ${n} ${n === 1 ? 'entry' : 'entries'}.`;
+  }, SHOWN);
 }
 
 export async function voidEntryAction(_prev: LedgerFormState, formData: FormData): Promise<LedgerFormState> {
-  try {
+  return saved(async () => {
     await voidEntry(formData.get('id'), formData.get('reason'));
-  } catch (e) {
-    return failed(e);
-  }
-  refreshAll();
-  return { ok: 'Voided. It no longer counts in any balance or report.' };
+    return 'Voided. It no longer counts in any balance or report.';
+  }, SHOWN);
 }
 
 export async function createStatementAction(_prev: LedgerFormState, formData: FormData): Promise<LedgerFormState> {
