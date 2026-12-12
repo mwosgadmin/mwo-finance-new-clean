@@ -5,8 +5,8 @@ import { currencyLabel } from '@/lib/post';
 /** Choices for the entry form. Only this data reaches the browser. */
 export interface EntryFormOptions {
   funds: { id: string; name: string }[];
-  authorities: { ref: string; type: string; fund: string; purpose: string; status: string }[];
-  uacs: { id: string; code: string; name: string }[];
+  authorities: { ref: string; type: string; fund: string; status: string }[];
+  uacs: { id: string; name: string }[];
   /** statement lines not yet fully posted, plus the entry's own line */
   statementLines: { id: string; account: string; date: string; description: string; amount: number }[];
   programs: { id: string; name: string }[];
@@ -34,9 +34,9 @@ export function entryFormOptions(books: Books, keepLine = '', payors: string[] =
     funds: books.funds.map((f) => ({ id: f.id, name: f.name })).sort((a, b) => a.name.localeCompare(b.name)),
     authorities: authorityStatus(books)
       .filter((a) => a.status !== 'SUPERSEDED')
-      .map((a) => ({ ref: a.ref, type: a.type, fund: a.fund, purpose: a.purpose, status: a.status }))
+      .map((a) => ({ ref: a.ref, type: a.type, fund: a.fund, status: a.status }))
       .sort((a, b) => a.ref.localeCompare(b.ref)),
-    uacs: books.uacs.filter((u) => u.active).map((u) => ({ id: u.id, code: u.code, name: u.name })),
+    uacs: books.uacs.filter((u) => u.active).map((u) => ({ id: u.id, name: u.name })),
     statementLines: statementMatches(books)
       .filter((m) => m.state !== 'MATCHED' || m.line.id === keepLine)
       .map((m) => ({ id: m.line.id, account: m.line.account, date: m.line.date, description: m.line.description, amount: Math.abs(m.amount) })),

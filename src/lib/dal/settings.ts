@@ -22,7 +22,9 @@ export class SettingsError extends Error {}
 
 type Raw = Record<string, unknown>;
 const str = (raw: Raw, key: string, max = 200) => (typeof raw[key] === 'string' ? (raw[key] as string).trim().slice(0, max) : '');
-const fail = (message: string): never => { throw new SettingsError(message); };
+function fail(message: string): never {
+  throw new SettingsError(message);
+}
 const isDate = (v: string) => v === '' || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)));
 /** An FX rate from a form: blank means not recorded. */
 const rate = (v: string): number | null => {
@@ -83,11 +85,11 @@ export async function saveBankAccount(raw: Raw): Promise<void> {
   if (!name) fail('Enter the account name.');
   const accountNo = str(raw, 'accountNo', 60);
   if (isCashPool(id)) {
-    await updateBankAccount(db, id, { ...before!, name, accountNo }, admin.email);
+    await updateBankAccount(db, id, { ...before, name, accountNo }, admin.email);
     return;
   }
   const kind = parseKind(raw);
-  if (kind !== before!.kind && !isUnused(await bankAccountUsage(db, id))) {
+  if (kind !== before.kind && !isUnused(await bankAccountUsage(db, id))) {
     fail(`${id} is already in use, so what it is for cannot change — that would move money between the Regular Fund and the VF Collection Fund.`);
   }
   await updateBankAccount(db, id, { name, accountNo, currency: 'USD', kind }, admin.email);
@@ -180,9 +182,9 @@ export async function changeUacs(raw: Raw): Promise<string> {
   if (intent === 'delete') {
     if (!existing) fail('That category no longer exists.');
     const n = await uacsUsage(db, id);
-    if (n) fail(`${existing!.name} is used by ${n} entries — untick Active to retire it instead.`);
+    if (n) fail(`${existing.name} is used by ${n} entries — untick Active to retire it instead.`);
     await deleteUacs(db, id, admin.email);
-    return `Deleted ${existing!.name}.`;
+    return `Deleted ${existing.name}.`;
   }
   if (intent !== 'add' && !existing) fail('That category no longer exists.');
   const row: UacsRow = {
@@ -208,9 +210,9 @@ export async function changeProgram(raw: Raw): Promise<string> {
   if (intent === 'delete') {
     if (!existing) fail('That program no longer exists.');
     const n = await programUsage(db, id);
-    if (n) fail(`${existing!.name} is used by ${n} entries — untick Active to retire it instead.`);
+    if (n) fail(`${existing.name} is used by ${n} entries — untick Active to retire it instead.`);
     await deleteProgram(db, id, admin.email);
-    return `Deleted ${existing!.name}.`;
+    return `Deleted ${existing.name}.`;
   }
   if (intent !== 'add' && !existing) fail('That program no longer exists.');
   const row: ProgramRow = { id: existing?.id ?? (await nextProgramId(db)), name: str(raw, 'name', 120), active: intent === 'add' || raw.active === 'on' };
@@ -348,16 +350,16 @@ export async function saveAuthority(raw: Raw): Promise<void> {
   const ref = str(raw, 'ref', 40);
   const found = await findAuthority(db, ref);
   if (!found) fail('That authority no longer exists.');
-  const a = await parseAuthority(raw, await listBankAccounts(db), found!.authority.type, await listFunds(db));
-  const onLines = found!.lines.reduce((s, l) => s + l.amount, 0);
+  const a = await parseAuthority(raw, await listBankAccounts(db), found.authority.type, await listFunds(db));
+  const onLines = found.lines.reduce((s, l) => s + l.amount, 0);
   if (a.authorized < onLines) fail(`The authorized amount cannot be less than its lines (${(onLines / 100).toFixed(2)}).`);
   // a field the form did not send is one it does not show: keep what is on record rather than blanking it
   const kept = {
-    remitted: 'remitted' in raw ? a.remitted : found!.authority.remitted,
-    varianceFund: 'varianceFund' in raw ? a.varianceFund : found!.authority.varianceFund,
-    phpFx: 'phpFx' in raw ? a.phpFx : found!.authority.phpFx,
+    remitted: 'remitted' in raw ? a.remitted : found.authority.remitted,
+    varianceFund: 'varianceFund' in raw ? a.varianceFund : found.authority.varianceFund,
+    phpFx: 'phpFx' in raw ? a.phpFx : found.authority.phpFx,
   };
-  await updateAuthority(db, ref, { type: found!.authority.type, ...a, ...kept }, admin.email, reasonOf(raw));
+  await updateAuthority(db, ref, { type: found.authority.type, ...a, ...kept }, admin.email, reasonOf(raw));
 }
 
 export async function addLine(raw: Raw): Promise<void> {
@@ -367,8 +369,8 @@ export async function addLine(raw: Raw): Promise<void> {
   const found = await findAuthority(db, ref);
   if (!found) fail('That authority no longer exists.');
   const line = await parseLine(raw, await listFunds(db));
-  const onLines = found!.lines.reduce((s, l) => s + l.amount, 0) + line.amount;
-  if (onLines > found!.authority.authorized) fail(`The lines would add up to more than the authorized ${(found!.authority.authorized / 100).toFixed(2)}.`);
+  const onLines = found.lines.reduce((s, l) => s + l.amount, 0) + line.amount;
+  if (onLines > found.authority.authorized) fail(`The lines would add up to more than the authorized ${(found.authority.authorized / 100).toFixed(2)}.`);
   await addAuthorityLine(db, ref, line, admin.email, reasonOf(raw));
 }
 
@@ -381,8 +383,8 @@ export async function saveLine(raw: Raw): Promise<void> {
   const current = found?.lines.find((l) => l.id === id);
   if (!found || !current) fail('That line no longer exists.');
   const line = await parseLine(raw, await listFunds(db));
-  const onLines = found!.lines.reduce((s, l) => s + (l.id === id ? line.amount : l.amount), 0);
-  if (onLines > found!.authority.authorized) fail(`The lines would add up to more than the authorized ${(found!.authority.authorized / 100).toFixed(2)}.`);
+  const onLines = found.lines.reduce((s, l) => s + (l.id === id ? line.amount : l.amount), 0);
+  if (onLines > found.authority.authorized) fail(`The lines would add up to more than the authorized ${(found.authority.authorized / 100).toFixed(2)}.`);
   await updateAuthorityLine(db, id, line, admin.email, reasonOf(raw));
 }
 

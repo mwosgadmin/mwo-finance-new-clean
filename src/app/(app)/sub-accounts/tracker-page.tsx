@@ -94,7 +94,7 @@ export async function TrackerPage({ fund, searchParams }: { fund: string; search
     };
   }
   const payees = Object.keys(payeeDefaults).sort((a, b) => a.localeCompare(b));
-  const uacs = books.uacs.filter((u) => u.active && !/^AF-\d\d$/.test(u.id)).map((u) => ({ id: u.id, code: u.code, name: u.name })).sort((a, b) => a.name.localeCompare(b.name));
+  const uacs = books.uacs.filter((u) => u.active && !/^AF-\d\d$/.test(u.id)).map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name));
   const received = byDateReceived(books);
   const authorities = authorityStatus(books).filter((a) => a.type === t.authorityType && a.fund === t.fund && a.status !== 'SUPERSEDED')
     .map((a) => ({ ref: a.ref, open: a.status === 'OPEN', undrawn: a.unwithdrawn }))

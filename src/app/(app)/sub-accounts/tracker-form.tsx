@@ -19,7 +19,7 @@ export interface TrackerFormOptions {
   /** the local currency's label (SGD, MYR …) */
   currency: string;
   isAdmin: boolean;
-  uacs: { id: string; code: string; name: string }[];
+  uacs: { id: string; name: string }[];
   programs: { id: string; name: string }[];
   payors: string[];
   payees: string[];

@@ -6,7 +6,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
 /** icon: one of the inline line icons below, or a Lucide icon component (lucide.dev) */
-type Item = { href: string; label: string; icon: keyof typeof ICONS | LucideIcon; soon?: boolean };
+type Item = { href: string; label: string; icon: keyof typeof ICONS | LucideIcon };
 
 const MAIN: Item[] = [
   { href: '/', label: 'Overview', icon: 'home' },
@@ -122,7 +122,6 @@ export function NavLinks({ isAdmin, isAuditor = false, draftCount = 0, subAccoun
             {draftCount}
           </span>
         )}
-        {l.soon && <span className="hidden shrink-0 rounded-full bg-sunken px-1.5 text-[10px] text-muted md:inline">soon</span>}
       </Link>
     );
   };
