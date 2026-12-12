@@ -1,14 +1,13 @@
 import Link from 'next/link';
 import { PRIMARY } from '@/components/form-message';
 import { FIELD, firstParam, type SearchParams } from '@/components/ledger';
-import { ReportChecks } from '@/components/reports/checks';
-import { ReportDocument } from '@/components/reports/document';
-import { REPORT_TYPE_LABEL, reportKind } from '@/lib/engine';
+import { ReportFrame } from '@/components/reports/frame';
+import { reportKind } from '@/lib/engine';
 import { getBooks } from '@/lib/dal/books';
 import { getReportNames, previewReport, ReportError } from '@/lib/dal/reports';
 import { preparers } from '@/lib/reportNames';
 import { canChange, requireUser } from '@/lib/dal/session';
-import { PrintButton, SaveReportButton } from '../report-buttons';
+import { SaveReportButton } from '../report-buttons';
 
 /** Asked first: the report is then built with this name as Prepared by. */
 async function ChoosePreparer({ raw }: { raw: Record<string, string> }) {
@@ -67,23 +66,13 @@ export default async function ReportPreviewPage({ searchParams }: { searchParams
   const canSave = canChange(await requireUser());
 
   return (
-    <div className="space-y-4">
-      <div className="max-w-6xl space-y-3 print:hidden">
-        <Link href="/reports" className="text-xs text-ink-2 hover:underline">← Reports</Link>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold">{REPORT_TYPE_LABEL[snapshot.type]}</h1>
-            <p className="text-sm text-muted">Preview from the books as they are now — not saved yet.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <PrintButton />
-            {/* a Viewer can read and print a report, not save a copy */}
-            {canSave && <SaveReportButton request={raw} />}
-          </div>
-        </div>
-        <ReportChecks checks={checks} />
-      </div>
-      <ReportDocument report={snapshot} names={names} />
-    </div>
+    <ReportFrame
+      report={snapshot}
+      names={names}
+      checks={checks}
+      subtitle="Preview from the books as they are now — not saved yet."
+      // a Viewer can read and print a report, not save a copy
+      actions={canSave && <SaveReportButton request={raw} />}
+    />
   );
 }

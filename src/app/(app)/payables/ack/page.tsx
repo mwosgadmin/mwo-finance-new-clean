@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { firstParam, type SearchParams } from '@/components/ledger';
 import { monthName, Paper, TD, TH } from '@/components/reports/paper';
-import { PrintButton } from '@/app/(app)/reports/report-buttons';
+import { PrintButton } from '@/components/print-button';
 import { getBooks } from '@/lib/dal/books';
 import { getCurrencyLabel, getPostSettings } from '@/lib/dal/post';
 import { postTitle } from '@/lib/post';

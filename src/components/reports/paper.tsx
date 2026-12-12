@@ -1,11 +1,12 @@
 import { lastDayOf } from '@/lib/engine/ledger';
 import { formatCents } from '@/lib/engine/money';
+import { monthLong, monthShort } from '@/lib/format';
+import type { ReportNames } from '@/lib/reportNames';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-export const monthName = (month: string) => `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
-export const shortMonth = (month: string) => SHORT[Number(month.slice(5, 7)) - 1];
+/** "March 2026" */
+export const monthName = monthLong;
+/** "Mar" */
+export const shortMonth = monthShort;
 /** "1 - 31 March 2026" */
 export const periodLabel = (month: string) => `1 - ${Number(lastDayOf(month).slice(8))} ${monthName(month)}`;
 /** "31 March 2026" */
@@ -13,7 +14,10 @@ export const endLabel = (month: string) => `${Number(lastDayOf(month).slice(8))}
 /** "03/05/26" */
 export const mmddyy = (date: string) => `${date.slice(5, 7)}/${date.slice(8, 10)}/${date.slice(2, 4)}`;
 /** "05 Mar 2026" */
-export const dMonY = (date: string) => `${date.slice(8, 10)} ${SHORT[Number(date.slice(5, 7)) - 1]} ${date.slice(0, 4)}`;
+export const dMonY = (date: string) => `${date.slice(8, 10)} ${monthShort(date.slice(0, 7))} ${date.slice(0, 4)}`;
+
+/** CERTIFIED CORRECT by the accountable officer: the CDRec, the Summary and the bank reconciliation (not the CDReg). */
+export const certifiedByOfficer = (names: ReportNames) => ({ label: 'CERTIFIED CORRECT:', name: names.accountableOfficer, title: names.officerDesignation });
 
 /** Amount for a report cell; blank for zero unless `zero` is set. */
 export const amt = (cents: number | null | undefined, zero = false) => (cents === null || cents === undefined || (!cents && !zero) ? '' : formatCents(cents));

@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { BUTTON } from '@/components/form-message';
 import { FIELD } from '@/components/ledger';
+import { PrintButton } from '@/components/print-button';
 import { amt, dMonY, Paper } from '@/components/reports/paper';
 
 interface Voucher {
@@ -43,7 +43,7 @@ export function DvSheet({ voucher: v, supervisor: supervisorDefault, agencyHead:
             <h1 className="text-xl font-semibold">Disbursement Voucher</h1>
             <p className="text-sm text-muted">{v.id}{v.draft ? ' · draft entry, not yet approved' : ''}</p>
           </div>
-          <button type="button" onClick={() => window.print()} className={BUTTON}>Print / save as PDF</button>
+          <PrintButton />
         </div>
         <div className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2">
           <fieldset className="space-y-2">

@@ -1,7 +1,8 @@
 import { snapshotCurrency } from '@/lib/engine/reportDocs';
+import { rate } from '@/lib/format';
 import { afColumnLabel, type ReportSnapshot } from '@/lib/engine';
 import type { ReportNames } from '@/lib/reportNames';
-import { amt, DocHeader, monthName, NUM, Paper, Signatures, TD, TH } from './paper';
+import { amt, certifiedByOfficer, DocHeader, monthName, NUM, Paper, Signatures, TD, TH } from './paper';
 
 type Summary = Extract<ReportSnapshot, { type: 'SUMMARY' }>;
 
@@ -18,7 +19,7 @@ export function SummaryDocument({ r, names }: { r: Summary; names: ReportNames }
           <div>COUNTRY: <b>{names.country}</b></div>
           <div>Period: <b>{monthName(r.month)}</b></div>
         </div>
-        <div className="text-right">Conversion rate: {cur} {s.rates.localPerUsd.toFixed(4)} · USD 1.0000 · PHP {s.rates.phpPerUsd.toFixed(4)}</div>
+        <div className="text-right">Conversion rate: {cur} {rate(s.rates.localPerUsd)} · USD 1.0000 · PHP {rate(s.rates.phpPerUsd)}</div>
       </div>
       <table className="w-full border-collapse">
         <thead>
@@ -52,7 +53,7 @@ export function SummaryDocument({ r, names }: { r: Summary; names: ReportNames }
           </tr>
         </tbody>
       </table>
-      <Signatures right={{ label: 'CERTIFIED CORRECT:', name: names.accountableOfficer, title: names.officerDesignation }} />
+      <Signatures right={certifiedByOfficer(names)} />
     </Paper>
   );
 }

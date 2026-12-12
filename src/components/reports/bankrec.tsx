@@ -1,6 +1,6 @@
 import type { ReportSnapshot } from '@/lib/engine';
 import type { ReportNames } from '@/lib/reportNames';
-import { amt, DocHeader, endLabel, NUM, Paper, shortMonth, Signatures, TD, TH } from './paper';
+import { amt, certifiedByOfficer, DocHeader, endLabel, NUM, Paper, shortMonth, Signatures, TD, TH } from './paper';
 
 type BankRec = Extract<ReportSnapshot, { type: 'BANKREC' }>;
 
@@ -64,7 +64,7 @@ export function BankRecDocument({ r, names }: { r: BankRec; names: ReportNames }
           {summaryRow('Difference', (i) => m.difference[i])}
         </tbody>
       </table>
-      <Signatures right={{ label: 'CERTIFIED CORRECT:', name: names.accountableOfficer, title: names.officerDesignation }} />
+      <Signatures right={certifiedByOfficer(names)} />
     </Paper>
   );
 }

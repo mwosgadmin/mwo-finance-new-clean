@@ -6,10 +6,6 @@ import { FIELD } from '@/components/ledger';
 import { REPORT_NAME_KEYS, REPORT_NAME_LABEL, type ReportNames } from '@/lib/reportNames';
 import { saveNamesAction, saveReportAction, submitReportAction } from './actions';
 
-export function PrintButton() {
-  return <button type="button" onClick={() => window.print()} className={BUTTON}>Print / save as PDF</button>;
-}
-
 /** Saves the previewed report with the same choices it was generated from. */
 export function SaveReportButton({ request }: { request: Record<string, string> }) {
   const [state, action, pending] = useActionState(saveReportAction, undefined);

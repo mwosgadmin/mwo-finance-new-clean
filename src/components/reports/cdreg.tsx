@@ -57,7 +57,8 @@ export function CDRegDocument({ r, names }: { r: CDReg; names: ReportNames }) {
   );
 
   const section = (s: RegisterSection) => {
-    let directShown = false;
+    // direct bank payments come after the cash rows: one heading above the first of them
+    const firstDirect = s.rows.findIndex((r) => r.direct);
     return (
       <tbody className="break-inside-auto">
         <tr><td className={`${TD} bg-sunken font-bold`} colSpan={width}>{s.currency} PAYMENTS</td></tr>
@@ -68,11 +69,9 @@ export function CDRegDocument({ r, names }: { r: CDReg; names: ReportNames }) {
           <td className={NUM}>{amt(s.opening, true)}</td>
           <td className={NUM} colSpan={reg.columns.length + others} />
         </tr>
-        {s.rows.map((row: RegisterRow) => {
-          const divider = row.direct && !directShown;
-          if (row.direct) directShown = true;
+        {s.rows.map((row: RegisterRow, i) => {
           return [
-            divider && (
+            i === firstDirect && (
               <tr key={`${row.lineId}-divider`}><td className={`${TD} font-bold`} colSpan={width}>DIRECT BANK PAYMENTS/CHARGES</td></tr>
             ),
             <tr key={row.lineId} className="break-inside-avoid">

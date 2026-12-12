@@ -1,8 +1,7 @@
 import { getPostSettings } from '@/lib/dal/post';
 import { postTitle } from '@/lib/post';
 import { notFound } from 'next/navigation';
-import { AuditPrintButton } from '@/components/audit-print';
-import { AuditPrintHeader, AuditTabs } from '@/components/audit-tabs';
+import { AuditHead } from '@/components/audit-tabs';
 import { auditYear } from '@/lib/dal/audit';
 import { getAuditBooks, getAuditOverview } from '@/lib/dal/books';
 import { requireAuditView } from '@/lib/dal/session';
@@ -32,24 +31,16 @@ export default async function AuditRegisterPage({
 
   return (
     <div className="max-w-6xl space-y-5">
-      <AuditPrintHeader
+      <AuditHead
         post={postTitle(post)}
-        title={`${r.name} — audit register`}
-        lines={[`${id} · calendar year ${year}`, 'All amounts in USD · Regular Fund and VF Collection Fund pooled · expenses aggregated per liquidation month']}
+        print={{ title: `${r.name} — audit register`, lines: [`${id} · calendar year ${year}`, 'All amounts in USD · Regular Fund and VF Collection Fund pooled · expenses aggregated per liquidation month'] }}
+        title={r.name}
+        subtitle={`${id} · all amounts in USD · Regular Fund and VF Collection Fund pooled · expenses aggregated per liquidation month`}
+        tabs={lines.map((l) => ({ fund: l.fund, name: l.name }))}
+        active={id}
+        year={year}
+        years={years}
       />
-
-      <header className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
-          <div>
-            <h1 className="text-xl font-semibold">{r.name}</h1>
-            <p className="text-sm text-muted">
-              {id} · all amounts in USD · Regular Fund and VF Collection Fund pooled · expenses aggregated per liquidation month
-            </p>
-          </div>
-          <AuditPrintButton />
-        </div>
-        <AuditTabs tabs={lines.map((l) => ({ fund: l.fund, name: l.name }))} active={id} year={year} years={years} />
-      </header>
 
       <div className="audit-sheet overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full text-sm">

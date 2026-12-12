@@ -1,7 +1,6 @@
 import { getPostSettings } from '@/lib/dal/post';
 import { postTitle } from '@/lib/post';
-import { AuditPrintButton } from '@/components/audit-print';
-import { AuditPrintHeader, AuditTabs } from '@/components/audit-tabs';
+import { AuditHead } from '@/components/audit-tabs';
 import { auditYear } from '@/lib/dal/audit';
 import { getAuditBooks, getAuditOverview } from '@/lib/dal/books';
 import { requireAuditView } from '@/lib/dal/session';
@@ -21,24 +20,16 @@ export default async function AuditSummaryPage({ searchParams }: { searchParams:
 
   return (
     <div className="max-w-6xl space-y-5">
-      <AuditPrintHeader
+      <AuditHead
         post={postTitle(post)}
-        title="Audit summary"
-        lines={[`Calendar year ${year}`, 'All amounts in USD · Regular Fund and VF Collection Fund pooled per sub-account']}
+        print={{ title: 'Audit summary', lines: [`Calendar year ${year}`, 'All amounts in USD · Regular Fund and VF Collection Fund pooled per sub-account'] }}
+        title="Audit"
+        subtitle="Summary of every sub-account · all amounts in USD · Regular Fund and VF Collection Fund pooled per sub-account"
+        tabs={lines.map((l) => ({ fund: l.fund, name: l.name }))}
+        active="summary"
+        year={year}
+        years={years}
       />
-
-      <header className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
-          <div>
-            <h1 className="text-xl font-semibold">Audit</h1>
-            <p className="text-sm text-muted">
-              Summary of every sub-account · all amounts in USD · Regular Fund and VF Collection Fund pooled per sub-account
-            </p>
-          </div>
-          <AuditPrintButton />
-        </div>
-        <AuditTabs tabs={lines.map((l) => ({ fund: l.fund, name: l.name }))} active="summary" year={year} years={years} />
-      </header>
 
       <div className="audit-sheet overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full text-sm">

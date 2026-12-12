@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { AuditYearPicker } from './audit-year';
+import { PrintButton } from './print-button';
 
 export interface AuditTab {
   fund: string;
@@ -59,5 +60,34 @@ export function AuditTabs({
         {tabs.map((t) => link(t.fund, `/audit/${encodeURIComponent(t.fund)}`, t.name, t.fund))}
       </nav>
     </div>
+  );
+}
+
+/** The head of every Audit page: the printed header, the title with its print button, and the tabs. */
+export function AuditHead({ post, print, title, subtitle, tabs, active, year, years }: {
+  post: string;
+  /** the title and lines the printed sheet names itself with */
+  print: { title: string; lines: readonly string[] };
+  title: string;
+  subtitle: string;
+  tabs: readonly AuditTab[];
+  active: string;
+  year: string;
+  years: readonly string[];
+}) {
+  return (
+    <>
+      <AuditPrintHeader post={post} title={print.title} lines={print.lines} />
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 print:hidden">
+          <div>
+            <h1 className="text-xl font-semibold">{title}</h1>
+            <p className="text-sm text-muted">{subtitle}</p>
+          </div>
+          <PrintButton className="print:hidden" />
+        </div>
+        <AuditTabs tabs={tabs} active={active} year={year} years={years} />
+      </header>
+    </>
   );
 }

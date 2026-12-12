@@ -1,7 +1,8 @@
 import { snapshotCurrency } from '@/lib/engine/reportDocs';
-import { afColumnLabel, type CashLine, type ReportSnapshot } from '@/lib/engine';
+import { afColumnLabel, cashDisbursementsRegister, type CashLine, type ReportSnapshot } from '@/lib/engine';
+import { rate } from '@/lib/format';
 import { preparedByFor, type ReportNames } from '@/lib/reportNames';
-import { amt, dMonY, DocHeader, endLabel, monthName, NUM, Paper, periodLabel, RepeatedHeader, Signatures, TD, TH } from './paper';
+import { amt, certifiedByOfficer, dMonY, DocHeader, endLabel, monthName, NUM, Paper, periodLabel, RepeatedHeader, Signatures, TD, TH } from './paper';
 
 type CDRec = Extract<ReportSnapshot, { type: 'CDREC' }>;
 
@@ -16,6 +17,24 @@ const particulars = (l: CashLine, af: boolean) => (af ? l.particulars : [l.parti
  * cash-on-hand summary only covers cash. It is named beside the account it was paid from (Labor Attaché, 12 Oct 2026).
  */
 const paidFrom = (l: CashLine) => [l.pool, l.authorityRef].filter(Boolean).join(' · ');
+/** "SGD cash — ADA-1 @ 1.3500": a cash lot as the summary names it */
+const lotLabel = (l: { pool: string; authorityRef: string; rate: number | null }, cur: string) =>
+  `${l.pool === 'COH-LOCAL' ? `${cur} cash` : l.pool === 'COH-USD' ? 'USD cash' : l.pool} — ${l.authorityRef || 'no authority'}${l.pool === 'COH-LOCAL' && l.rate ? ` @ ${rate(l.rate)}` : ''}`;
+
+/** The cells every line starts with: date, DV / OR, payee, category or classification, UACS code or OFW, particulars. */
+function LeadCells({ l, af, after }: { l: CashLine; af: boolean; after?: React.ReactNode }) {
+  return (
+    <>
+      <td className={`${TD} whitespace-nowrap`}>{dMonY(l.date)}</td>
+      <td className={`${TD} text-[9px] whitespace-nowrap`}>{reference(l)}</td>
+      <td className={TD}>{l.payee}</td>
+      <td className={TD}>{af ? classificationOf(l) : l.category}</td>
+      {!af && <td className={TD}>{l.uacsCode}</td>}
+      {af && <td className={TD}>{l.ofwBeneficiary}</td>}
+      <td className={TD}>{particulars(l, af)}{after}</td>
+    </>
+  );
+}
 
 /** CDRec (rulebook §8.1): MOOE-CDRec layout, or AF-CDRec with the extra USD withdrawals and USD cash columns. */
 export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
@@ -27,13 +46,14 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
     const prev = acc.at(-1) ?? { local: d.openingLocal, usd: d.openingUsd };
     return [...acc, { l, local: prev.local + l.inLocal - l.outLocal, usd: prev.usd + l.inUsd - l.outUsd }];
   }, []);
-  const local = rows.at(-1)?.local ?? d.openingLocal;
-  const usd = rows.at(-1)?.usd ?? d.openingUsd;
-  const sum = (f: (l: CashLine) => number, lines: CashLine[] = d.cash) => lines.reduce((a, l) => a + f(l), 0);
+  // the totals are the CDReg's own (§8.3: the CDRec and the CDReg print the same payments), except ADVANCES
+  const reg = cashDisbursementsRegister(d);
   const advance = (l: CashLine) => (af ? l.advanceUsd : l.advanceUsd || l.inUsd);
   const moneyCols = af ? 7 : 6;
   // AKSYON Fund prints the classification, not the AF-0x column id (no UACS code column)
-  const lead = af ? 6 : 6;
+  const lead = 6;
+  const heading = { title: `CASH DISBURSEMENTS RECORD — ${r.fundName.toUpperCase()}`, lines: [names.entity, <>Period covered: <b>{periodLabel(r.month)}</b></>] };
+  const preparedBy = preparedByFor(names, d.kind);
   const rounding = d.fxRounding ?? 0;
   const movementsEnd = d.startUsd + d.receivedFromOutside - d.paidOut + rounding;
   const lotTotal = d.lots.reduce((a, l) => a + l.endUsd, 0) + d.banks.reduce((a, b) => a + b.end, 0);
@@ -46,10 +66,7 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
     <Paper landscape>
       {/* on screen above the table; in print it rides inside <thead> so it repeats on every page */}
       <div className="print:hidden">
-        <DocHeader
-          title={`CASH DISBURSEMENTS RECORD — ${r.fundName.toUpperCase()}`}
-          lines={[names.entity, <>Period covered: <b>{periodLabel(r.month)}</b></>]}
-        />
+        <DocHeader {...heading} />
       </div>
 
       <table className="w-full border-collapse">
@@ -66,11 +83,7 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
           </colgroup>
         )}
         <thead>
-          <RepeatedHeader
-            title={`CASH DISBURSEMENTS RECORD — ${r.fundName.toUpperCase()}`}
-            lines={[names.entity, <>Period covered: <b>{periodLabel(r.month)}</b></>]}
-            colSpan={lead + moneyCols}
-          />
+          <RepeatedHeader {...heading} colSpan={lead + moneyCols} />
           <tr>
             <th className={TH} rowSpan={2}>DATE</th>
             <th className={TH} rowSpan={2}>DV No. / OR No.</th>
@@ -103,13 +116,7 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
           </tr>
           {rows.map(({ l, local: s, usd: u }) => (
             <tr key={l.id}>
-              <td className={`${TD} whitespace-nowrap`}>{dMonY(l.date)}</td>
-              <td className={`${TD} text-[9px] whitespace-nowrap`}>{reference(l)}</td>
-              <td className={TD}>{l.payee}</td>
-              <td className={TD}>{af ? classificationOf(l) : l.category}</td>
-              {!af && <td className={TD}>{l.uacsCode}</td>}
-              {af && <td className={TD}>{l.ofwBeneficiary}</td>}
-              <td className={TD}>{particulars(l, af)}</td>
+              <LeadCells l={l} af={af} />
               <td className={NUM}>{amt(advance(l))}</td>
               <td className={NUM}>{amt(l.inLocal)}</td>
               {af && <td className={NUM}>{amt(l.inUsd)}</td>}
@@ -124,13 +131,7 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
           )}
           {d.direct.map((l) => (
             <tr key={l.id}>
-              <td className={`${TD} whitespace-nowrap`}>{dMonY(l.date)}</td>
-              <td className={`${TD} text-[9px] whitespace-nowrap`}>{reference(l)}</td>
-              <td className={TD}>{l.payee}</td>
-              <td className={TD}>{af ? classificationOf(l) : l.category}</td>
-              {!af && <td className={TD}>{l.uacsCode}</td>}
-              {af && <td className={TD}>{l.ofwBeneficiary}</td>}
-              <td className={TD}>{particulars(l, af)} [{paidFrom(l)}]</td>
+              <LeadCells l={l} af={af} after={<> [{paidFrom(l)}]</>} />
               <td className={NUM} colSpan={af ? 4 : 3} />
               <td className={NUM}>{amt(l.outUsd)}</td>
               <td className={NUM} colSpan={2} />
@@ -138,13 +139,13 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
           ))}
           <tr className="font-bold">
             <td className={TD} colSpan={lead}>TOTAL</td>
-            <td className={NUM}>{amt(sum(advance), true)}</td>
-            <td className={NUM}>{amt(sum((l) => l.inLocal), true)}</td>
-            {af && <td className={NUM}>{amt(sum((l) => l.inUsd), true)}</td>}
-            <td className={NUM}>{amt(sum((l) => l.outLocal), true)}</td>
-            <td className={NUM}>{amt(sum((l) => l.outUsd) + sum((l) => l.outUsd, d.direct), true)}</td>
-            <td className={NUM}>{amt(local, true)}</td>
-            <td className={NUM}>{amt(usd, true)}</td>
+            <td className={NUM}>{amt(d.cash.reduce((a, l) => a + advance(l), 0), true)}</td>
+            <td className={NUM}>{amt(reg.local.totalCashAdvance, true)}</td>
+            {af && <td className={NUM}>{amt(reg.usd.totalCashAdvance, true)}</td>}
+            <td className={NUM}>{amt(reg.local.totalPayment, true)}</td>
+            <td className={NUM}>{amt(reg.usd.totalPayment, true)}</td>
+            <td className={NUM}>{amt(reg.local.closing, true)}</td>
+            <td className={NUM}>{amt(reg.usd.closing, true)}</td>
           </tr>
         </tbody>
       </table>
@@ -164,25 +165,22 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
             </tr>
           </thead>
           <tbody>
-            {d.lots.map((l) => {
-              const isLocal = l.pool === 'COH-LOCAL';
-              const label = `${isLocal ? `${cur} cash` : l.pool === 'COH-USD' ? 'USD cash' : l.pool} — ${l.authorityRef || 'no authority'}${isLocal && l.rate ? ` @ ${l.rate.toFixed(4)}` : ''}`;
-              return (
-                <tr key={`${l.pool}${l.authorityRef}${l.rate}`}>
-                  <td className={TD}>{label}</td>
-                  <td className={NUM}>{amt(l.start, true)}</td>
-                  <td className={NUM}>{amt(l.received, true)}</td>
-                  <td className={NUM}>{amt(l.out, true)}</td>
-                  <td className={NUM}>{amt(l.end, true)}</td>
-                  <td className={NUM}>{isLocal && l.rate ? l.rate.toFixed(4) : ''}</td>
-                  <td className={NUM}>{amt(l.endUsd, true)}</td>
-                </tr>
-              );
-            })}
+            {d.lots.map((l) => (
+              <tr key={`${l.pool}${l.authorityRef}${l.rate}`}>
+                <td className={TD}>{lotLabel(l, cur)}</td>
+                <td className={NUM}>{amt(l.start, true)}</td>
+                <td className={NUM}>{amt(l.received, true)}</td>
+                <td className={NUM}>{amt(l.out, true)}</td>
+                <td className={NUM}>{amt(l.end, true)}</td>
+                <td className={NUM}>{l.pool === 'COH-LOCAL' ? rate(l.rate || null) : ''}</td>
+                <td className={NUM}>{amt(l.endUsd, true)}</td>
+              </tr>
+            ))}
+            {/* residue is only ever kept on local-cash lots */}
             {d.lots.filter((l) => l.residue).map((l) => (
               <tr key={`residue-${l.authorityRef}${l.rate}`}>
                 <td className={`${TD} italic`} colSpan={7}>
-                  {cur} cash — {l.authorityRef || 'no authority'}{l.rate ? ` @ ${l.rate.toFixed(4)}` : ''}: rounding residue of {cur} {amt(l.residue, true)} taken
+                  {lotLabel(l, cur)}: rounding residue of {cur} {amt(l.residue, true)} taken
                   out of cash on hand (not a transaction)
                 </td>
               </tr>
@@ -266,8 +264,8 @@ export function CDRecDocument({ r, names }: { r: CDRec; names: ReportNames }) {
       )}
 
       <Signatures
-        left={{ label: 'PREPARED BY:', name: preparedByFor(names, d.kind).name, title: preparedByFor(names, d.kind).designation || 'Disbursing Officer' }}
-        right={{ label: 'CERTIFIED CORRECT:', name: names.accountableOfficer, title: names.officerDesignation }}
+        left={{ label: 'PREPARED BY:', name: preparedBy.name, title: preparedBy.designation || 'Disbursing Officer' }}
+        right={certifiedByOfficer(names)}
       />
     </Paper>
   );
